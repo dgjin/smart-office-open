@@ -48,10 +48,13 @@ export async function saveDesk(actorId:string, body:Record<string,unknown>) {
     if(body.action==='PLACE'){
       const {roomUid,x,y}=body;
       if(typeof roomUid!=='string'||typeof x!=='number'||typeof y!=='number')throw new DbError('请选择工位位置',400);
+      // Existing MySQL 8 databases can retain their original collation on the
+      // floor and profile tables. Match both keys using the room ledger's collation.
       const [rooms]=await conn.query<any[]>(
         `SELECT r.uid,r.nx,r.nz,r.nw,r.nd,COALESCE(p.category,r.category) AS category, f.geometry_model AS model
-         FROM hq3d_room r JOIN hq3d_floor f ON f.building_id=r.building_id AND f.floor_no=r.floor_no
-         LEFT JOIN hq3d_room_profile p ON p.room_uid=r.uid
+         FROM hq3d_room r JOIN hq3d_floor f
+           ON f.building_id=r.building_id COLLATE utf8mb4_unicode_ci AND f.floor_no=r.floor_no
+         LEFT JOIN hq3d_room_profile p ON p.room_uid=r.uid COLLATE utf8mb4_unicode_ci
          WHERE r.uid=? AND r.is_active=1 FOR UPDATE`,[roomUid]);
       const room=rooms[0];
       if(room?.uid!==roomUid || !['office','open','exec'].includes(room.category))throw new DbError('请在启用的办公空间内定位',400);
