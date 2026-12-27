@@ -6,7 +6,9 @@ export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
   workers: 1,
-  timeout: 45_000,
+  // Hosted runners can render the 3D views in software. Keep each assertion
+  // on the same deadline while allowing enough time for multi-view flows.
+  timeout: process.env.CI ? 180_000 : 45_000,
   expect: { timeout: 10_000 },
   reporter: 'list',
   use: {
