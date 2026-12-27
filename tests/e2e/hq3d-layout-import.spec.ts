@@ -142,13 +142,30 @@ const floorImage = async (
   await fixture.close();
   return buffer;
 };
+// The layout frame reloads 900 ms after success. Record the visible message in
+// the frame before navigating, even when software rendering delays Playwright.
+const observeLayoutResult = async (hq: ReturnType<Page['frameLocator']>) => {
+  await hq.locator('#layoutReport').evaluate(report => {
+    sessionStorage.removeItem('test:layout-result');
+    const observer = new MutationObserver(() => {
+      if (!report.classList.contains('success') || !report.getClientRects().length) return;
+      const text = report.textContent || '';
+      if (!/楼层图已更新|新大楼已创建/.test(text)) return;
+      sessionStorage.setItem('test:layout-result', text);
+      observer.disconnect();
+    });
+    observer.observe(report, { childList: true, subtree: true, characterData: true });
+  });
+};
+
 const confirmImport = async (page: Page, hq: ReturnType<Page['frameLocator']>) => {
   const response = page.waitForResponse(item => item.url().endsWith('/api/hq3d/layout/import') && item.request().method() === 'POST' && item.ok());
   const reloaded = page.waitForEvent('framenavigated', frame => frame.url().includes('/hq3d.html'));
+  await observeLayoutResult(hq);
   await hq.getByRole('button', { name: '确认导入', exact: true }).click();
   await response;
-  await expect(hq.locator('#layoutReport')).toContainText('楼层图已更新');
   await reloaded;
+  expect(await page.evaluate(() => sessionStorage.getItem('test:layout-result'))).toContain('楼层图已更新');
   await expect(hq.locator('#layoutMenu')).toBeVisible();
   await expect(hq.locator('#layoutOpen')).toBeHidden();
 };
@@ -164,10 +181,11 @@ const confirmCreate = async (
     const url = new URL(frame.url());
     return url.searchParams.get('buildingId') === buildingId && url.searchParams.get('floorNo') === String(floorNo);
   });
+  await observeLayoutResult(hq);
   await hq.getByRole('button', { name: '确认新建大楼', exact: true }).click();
   await response;
-  await expect(hq.locator('#layoutReport')).toContainText('新大楼已创建');
   await reloaded;
+  expect(await page.evaluate(() => sessionStorage.getItem('test:layout-result'))).toContain('新大楼已创建');
   await expect(hq.locator('#layoutMenu')).toBeVisible();
   await expect(hq.locator('#layoutCreateOpen')).toBeHidden();
 };
