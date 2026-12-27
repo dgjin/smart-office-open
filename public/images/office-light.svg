@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 204 48" role="img" aria-label="SmartOffice">
+<rect x="1" y="1" width="46" height="46" rx="12" fill="#107f78"/>
+<path d="M11 12h25v9H21v5H11zm25 11v13H11v-8h12v-5z" fill="white"/>
+<text x="56" y="32" font-family="Arial,sans-serif" font-size="26" font-weight="700" letter-spacing="-.8" fill="#fff">SmartOffice</text>
+</svg>

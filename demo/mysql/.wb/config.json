@@ -1,0 +1,6 @@
+{
+  "dev": {
+    "port": 33471,
+    "command": ["docker","run","--rm","--name","smart-office-open-db","-p","127.0.0.1:33471:3306","--env-file",".env","-v","smart-office-open-data:/var/lib/mysql","mysql:8.0","--default-time-zone=+00:00"]
+  }
+}

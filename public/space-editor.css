@@ -1,0 +1,33 @@
+#planStudio{margin:auto;border:0;border-radius:16px;background:white;color:#20394a;width:min(1180px,96vw);max-height:94dvh;overflow:auto;padding:20px;font:14px/1.5 system-ui}
+#planStudio::backdrop{background:#142939aa}
+#planStudio header,#planStudio .axes{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#planStudio h2{font-size:18px}
+#planStudio main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px;margin-top:14px}
+#planStudio section svg{width:100%;height:65vh;background:#f6f9fb;touch-action:none;cursor:grab;border:1px solid #cad7dc;border-radius:10px}
+#planStudio aside{display:grid;gap:8px;min-width:0}
+#planStudio input,#planStudio select,#planStudio button{padding:8px;background:white;color:inherit;border:1px solid #bfcfd6;font:inherit;border-radius:7px;max-width:100%}
+#planStudio input,#planStudio select{display:block;width:100%}
+#planStudio label{min-width:0}
+#planStudio button{cursor:pointer}
+#planStudio button:disabled{opacity:.45}
+#planStudio #planApply{background:#11625b;color:#fff}
+#planStudio #iso{width:100%;height:130px;background:#f1f6f7}
+#planStudio output{max-height:90px;overflow:auto;color:#883214}
+@media(max-width:800px){#planStudio main{grid-template-columns:1fr}#planStudio section svg{height:40vh}}
+#planLegend{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;font-size:12px}
+#planLegend span{padding:2px 7px;border-radius:4px}
+#planStudio details>*{margin:4px 0}
+#planStudio summary{cursor:pointer}
+#planStudio #placeDesk{background:#11625b;color:white}
+#planStudio #placeDesk:disabled{opacity:.45}
+#planStudio #deskCounts{padding:8px 0;color:#3f5462}
+#planStudio #deskLast{overflow-wrap:anywhere}
+#planStudio #deskCounts + svg{cursor:crosshair;height:60vh}
+#planStudio #removeDesk{color:#a43c26}
+#deskDetails{max-height:260px;overflow:auto;overflow-wrap:anywhere}
+#deskDetails p{padding:6px 0;border-bottom:1px solid #dde6ea}
+#deskDetails img{display:block}
+@media(max-width:800px){#planStudio #deskCounts + svg{height:34vh}}
+#moveRows{max-height:220px;overflow:auto}
+#moveRows label{display:block;margin:6px 0}
+#planStudio output{overflow-wrap:anywhere}

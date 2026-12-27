@@ -1,0 +1,4 @@
+* text=auto
+*.png binary
+public/vendor/three/** linguist-vendored -whitespace
+server/data/*.json linguist-generated
