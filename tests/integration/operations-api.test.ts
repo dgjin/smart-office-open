@@ -5,6 +5,8 @@ import type { Booking, Resource } from '../../types.ts';
 import { addLocalDays, bookingEffectiveEnd, countsTowardOccupancy, localDateKey, startOfLocalDay } from '../../utils/dashboard.ts';
 import { integrationEnabled, queryTestDb, resetTestDb, TestServer } from '../support/testServer.ts';
 
+// Use the same business day for the dashboard, its test server and the +08:00 door schedule.
+process.env.TZ = 'Asia/Shanghai';
 const server = new TestServer();
 type Session = Awaited<ReturnType<TestServer['login']>>;
 let admin: Session;
@@ -53,13 +55,13 @@ before(async () => {
     id: 'mrp6-other', userId: otherId, resourceId: 'r2', purpose: '他人会议',
     startTime: new Date(now + 3600000).toISOString(), endTime: new Date(now + 7200000).toISOString()
   }));
-  const chinaToday = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+  const chinaToday = localDateKey(now);
   await insertBooking(booking({
     id: 'mrp6-confidential', userId: otherId, resourceId: 'r1', purpose: '机密项目真实名称', meetingType: 'CONFIDENTIAL', confidentialityChoice: 'CONFIDENTIAL',
     startTime: `${chinaToday}T08:00:00+08:00`, endTime: `${chinaToday}T09:00:00+08:00`
   }));
   await insertBooking(booking({
-    id: 'mrp6-no-show', userId: '3', resourceId: 'r1', purpose: '未签到复核', status: 'CANCELLED', noShow: true, releaseType: 'NO_SHOW', releasedAt: new Date(now - 60000).toISOString(),
+    id: 'mrp6-no-show', userId: '3', resourceId: 'r1', purpose: '未签到复核', status: 'CANCELLED', noShow: true, releaseType: 'NO_SHOW', releasedAt: new Date(now).toISOString(),
     startTime: `${chinaToday}T06:00:00+08:00`, endTime: `${chinaToday}T07:00:00+08:00`
   }));
 });
