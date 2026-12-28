@@ -1737,6 +1737,13 @@ function addRecord(r, { type, title, note, who }){
     { record: { type: rec.type, title: rec.title, note: rec.note, reporter: rec.who } })
     .then(({ record }) => {
       Object.assign(rec, recordFromServer(record));
+      // 已打开的详情卡仍保留临时编号。只更新这条报修的按钮，保留其他表单输入。
+      if (state.selected === r) {
+        document.querySelectorAll('#mntRecs button[data-id="' + tempId + '"]').forEach(button => {
+          button.dataset.id = rec.id;
+          button.disabled = false;
+        });
+      }
       syncMntVisual(); refreshPane();
     })
     .catch(() => {
@@ -1745,6 +1752,7 @@ function addRecord(r, { type, title, note, who }){
       const i = recs.findIndex(x => x.id === tempId);
       if (i >= 0) recs.splice(i, 1);
       if (!recsOf(r).length) delete MNT[r.key];
+      if (state.selected === r) renderMntBlock(r);
       syncMntVisual(); refreshPane();
     });
   return rec;
@@ -4419,6 +4427,7 @@ function renderMntBlock(r){
     afterMntChange(r, true);
   };
   el.querySelectorAll('.ops button').forEach(b => {
+    b.disabled = b.dataset.id.startsWith('tmp');
     b.onclick = () => {
       const id = b.dataset.id, act = b.dataset.act;
       if (act === 'del') deleteRecord(r, id);

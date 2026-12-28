@@ -228,6 +228,33 @@ test.describe('MySQL-only 浏览器验收', () => {
     await mobile.context.close();
   });
 
+  test('同一张房间详情卡可以连续报修、开始维修和标记完成', async ({ browser }) => {
+    const { context, page } = await openWorkspace(browser, '演示管理员');
+    try {
+      const snapshot = await (await page.request.get(server.baseUrl + '/api/hq3d/snapshot')).json();
+      const building = snapshot.buildings[0];
+      const floor = building.floors[0];
+      const room = floor.rooms.find((r: any) => r.cat === 'meeting');
+      const url = new URL('/hq3d.html', server.baseUrl);
+      url.search = new URLSearchParams({ buildingId: building.id, floorNo: String(floor.floorNo), roomUid: room.uid }).toString();
+      await page.goto(url.href);
+      await page.locator('#mntAdd').click();
+      await page.locator('#mfTitle').fill('空调出风检查');
+      await page.getByRole('button', { name: '提交报修', exact: true }).click();
+      const card = page.locator('#mntRecs .mrec').filter({ hasText: '空调出风检查' });
+      for (const label of ['开始维修', '标记完成']) {
+        const saved = page.waitForResponse(res => res.url().includes('/api/hq3d/maintenance/') && res.request().method() === 'PATCH', { timeout: 10000 });
+        await card.getByRole('button', { name: label, exact: true }).click();
+        expect((await saved).ok()).toBeTruthy();
+      }
+      await expect(card).toContainText('已完成');
+      await page.reload();
+      await expect(card).toContainText('已完成');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('智问助手园区3D查询卡片定位真实楼栋楼层和房间', async ({ browser }) => {
     const { context, page } = await openWorkspace(browser, '小岚');
     const snapshotResponse = await page.request.get(`${server.baseUrl}/api/hq3d/snapshot`);
