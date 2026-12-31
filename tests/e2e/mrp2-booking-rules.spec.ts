@@ -257,8 +257,12 @@ test.describe('MRP2 核心预约规则真实 Chrome 验收', () => {
     expect(saved.status).toBe('APPROVED');
     expect(saved.approvalWorkflow).toEqual([]);
     expect(saved.approvalHistory[0].nodeName).toBe('系统自动核准');
+    // 自动刷新会用服务端通知替换短暂的本地提示。重新加载后按唯一主题核对本次预约。
+    await page.reload();
     await page.getByRole('button', { name: '通知中心', exact: true }).click();
-    await expect(page.getByRole('button', { name: /预约已自动核准 资源 Beta 灵感会议室/ })).toBeVisible();
+    const approval = page.getByRole('button', { name: /预约已自动核准/ }).filter({ hasText: purpose });
+    await expect(approval).toBeVisible();
+    await expect(approval).toContainText('预约已通过全部规则校验并自动核准');
     expect(pageErrors).toEqual([]);
   });
 
