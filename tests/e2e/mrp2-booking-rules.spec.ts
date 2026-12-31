@@ -18,11 +18,12 @@ const schedule = (daysAhead: number, hour: number, durationMinutes = 60) => {
   return { start, end: new Date(start.getTime() + durationMinutes * 60000), date: dateValue(start) };
 };
 const exclusiveSchedule = (preferLast = false) => {
-  const candidates = [0, 1].flatMap(days => [10, 14, 16].map(hour => schedule(days, hour))).filter(item => {
+  // 同一申请人分别预订首尾两个时段。下午运行时也要在开放窗口内留下不同的候选项。
+  const candidates = [0, 1].flatMap(days => [9, 10, 11, 14, 15, 16, 17, 18].map(hour => schedule(days, hour))).filter(item => {
     const leadMinutes = (item.start.getTime() - Date.now()) / 60000;
     return leadMinutes >= 120 && leadMinutes <= 23 * 60;
   });
-  if (!candidates.length) throw new Error('无法生成专属资源验收时段');
+  if (candidates.length < 2) throw new Error('专属资源验收需要两个互不重叠的时段');
   return candidates[preferLast ? candidates.length - 1 : 0];
 };
 const api = (pathname: string, method: string, session: Awaited<ReturnType<TestServer['login']>>, body?: unknown) =>
