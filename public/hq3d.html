@@ -50,14 +50,11 @@
 
   body.sky-real{
     background:
-      linear-gradient(100deg, #96C6EA 0%, #7CB5E2 22%, #5FA0D8 45%, #397BD1 72%, #2A60BA 100%),
-      linear-gradient(to bottom, #2A60BA 0%, #4B8FD6 55%, #ABCAE6 100%);
-    background-blend-mode: normal;
+      radial-gradient(ellipse 66% 56% at 86% 68%, #fff9e9a8, transparent 82%),
+      linear-gradient(171deg, #467fac 0%, #83b4d4 38%, #d9e8ea 74%, #b1cbd6 100%);
   }
   body.sky-real #vignette{
-    background:
-      radial-gradient(120% 100% at 50% 8%, rgba(255,255,255,0) 42%, rgba(12,26,54,.26) 100%),
-      linear-gradient(to bottom, rgba(255,255,255,.06), rgba(10,22,48,.16));
+    background:linear-gradient(0deg, #254d6233, transparent 17%);
   }
 
   #side{
@@ -887,7 +884,9 @@
   .section-head>span:last-child{white-space:nowrap}
   .browser-head{padding-top:2px}
   #detail{top:106px;max-height:calc(100dvh - 124px);z-index:23}
-  #floorTicks{top:106px;bottom:18px}
+  /* 刻度按相机投影的全视口坐标定位，不再叠加工具栏偏移。 */
+  body.sky-real #floorTicks button{color:#305069;text-shadow:0 1px 2px #fff9}
+  body.sky-real #floorTicks button:is(.on,:hover){color:#923e24}
   #navScrim,#mobileBrowse{display:none}
 
   :root[data-theme='ocean'] #sceneToolbar{border-color:rgba(131,185,227,.3);box-shadow:0 14px 36px rgba(0,31,61,.28)}
@@ -971,7 +970,7 @@
     #detail.show{transform:none}
     #detail .x,#detail .editbtn{min-height:44px;min-width:44px}
     #detail .editbtn{padding:8px 12px}
-    #floorTicks{top:118px;bottom:86px;right:12px}
+    #floorTicks{right:12px}
     #compass{display:none}
   }
 
@@ -1412,7 +1411,11 @@ const PODIUM_FH_K = 1.15;
 const podiumFloors = b => b.floors.length < 8 ? b.floors.length : Math.ceil(b.floors.length / 5);
 const isPodium = (fi, b) => fi < podiumFloors(b);
 const floorScale = (fi, b) => (isPodium(fi, b) ? PODIUM_K : TOWER_K);
-/* 层高：基座 1.10 倍、塔楼 1.46 倍 */
+// 单层保留原始绘图尺度。整栋的水平比例按楼层数限制，避免高楼过细、低楼过扁。
+function overviewScale(b){
+  const levels = b.floors.length;
+  return Math.min(1, Math.max(0.42, 0.59 - levels * 0.023, levels / 42));
+}
 const floorH = (fi, b) => (isPodium(fi, b) ? FH * PODIUM_FH_K : FH * TOWER_FH_K);
 
 /* 占用状态：从 label / person / notes 里推断，只对办公类房间有意义 */
@@ -1879,6 +1882,7 @@ BUILDINGS.forEach((b, bi) => {
   // 底座的平面尺度系数：基座、雨棚、广场、退台挑檐都按它算，
   // 否则裙楼缩了、这些附属体还按原始 b.FW 画，会从楼身外沿探出去一大圈
   b.podK = PODIUM_K;
+  b.overviewK = overviewScale(b);
   b.floors.forEach((f, fi) => {
     f.bi = bi; f.fi = fi;
     // 本层体量：基座以上收进，房间坐标绕本层中心等比缩放 —— 相对关系不变，只是变小
@@ -2726,110 +2730,70 @@ const FACADE_VERT = `
 
 const FACADE_FRAG = `
   precision highp float;
-  uniform float uPitch;      // 楼层间距（世界单位）
-  uniform float uCols;       // 竖肋数量
-  uniform float uSpandrel;
-  uniform vec3  uGlass;
-  uniform vec3  uFin;
-  uniform float uInterior;
-  uniform vec3  uSunDir;
-  uniform vec3  uSkyLo;      // 地平线天空色
-  uniform vec3  uSkyHi;      // 天顶天空色
+  uniform float uFloors;
+  uniform float uCols;
+  uniform vec3 uSunDir;
+  uniform vec3 uGlass;
+  uniform vec3 uFin;
+  uniform vec3 uSkyLo;
+  uniform vec3 uSkyHi;
   varying vec2 vUv;
   varying vec3 vWorld;
 
   void main(){
     vec3 N = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
     vec3 V = normalize(cameraPosition - vWorld);
-    float facing = abs(dot(V, N));
+    float facing = clamp(dot(V, N), 0., 1.);
+    float sun = max(dot(N, uSunDir), 0.);
+    // 每段的 UV 从自身退台起算，幕墙横缝和实际楼板对齐。
+    float level = vUv.y * uFloors;
+    float column = vUv.x * uCols;
+    float colDist = abs(fract(column + 0.5) - 0.5);
+    float rowDist = abs(fract(level + 0.5) - 0.5);
+    float aaX = clamp(fwidth(column) * 0.45, 0.005, 0.19);
+    float aaY = clamp(fwidth(level) * 0.45, 0.002, 0.12);
+    float frame = 1. - smoothstep(.042-aaX, .042+aaX, colDist);
+    float joint = 1. - smoothstep(.017-aaY, .017+aaY, rowDist);
+    float band = 1. - smoothstep(.079-aaY, .079+aaY, rowDist);
 
-
-    float ndl = max(dot(N, normalize(uSunDir)), 0.0);
-
-    // n^1.25 用 n*n^0.25 的多项式近似，避免满屏 pow
-    float n2 = ndl * ndl;
-    float ndl125 = ndl * (0.75 + 0.25 * n2) * (0.5 + 0.5 * ndl) + 0.25 * n2;
-    ndl125 = clamp(ndl125, 0.0, 1.0);
-    float shade = 0.085 + 0.915 * ndl125;
-
-    // 层间带：按世界高度对齐真实楼板
-    float fh = vWorld.y / uPitch;
-    float fy = fract(fh);
-    float spandrel = smoothstep(uSpandrel + 0.02, uSpandrel - 0.02, fy);
-    float slabLine = smoothstep(0.06, 0.0, fy);
-
-
-    // 肋只占每格边缘约 28%，中间是深色玻璃槽 —— 覆盖太宽整面就成了金属灰
-    float mx = fract(vUv.x * uCols);
-    float fin = smoothstep(0.215, 0.085, min(mx, 1.0 - mx));
-    float finCore = smoothstep(0.075, 0.03, abs(mx - 0.5));
-
-    // 玻璃反射：深色镀膜玻璃，正视几乎看不见内部，掠射反射天空
-    float f1 = 1.0 - facing;
-    float fres = f1 * f1 * f1;          // (1-facing)^3，避免 pow
+    // 玻璃反射随观察角和分格微变。亮面映天光，背光面保留深蓝色。
     vec3 R = reflect(-V, N);
-    vec3 sky = mix(uSkyLo, uSkyHi, clamp(R.y * 1.1 + 0.30, 0.0, 1.0));
-
-    vec3 glass = uGlass * shade * (0.55 + 0.45 * facing)
-               + sky * (0.04 + 0.62 * fres) * (0.12 + 0.88 * ndl);
-
-
-    vec3 finCol = uFin * mix(0.30, 1.0, ndl) * (0.64 + 0.36 * facing);
-
-    vec3 col = mix(glass, finCol * 0.60, spandrel);
-    col = mix(col, finCol * (1.0 + finCore * 0.55), fin);
-    col *= (1.0 - slabLine * 0.45);
-
-    // 镀膜玻璃近乎不透明：留一点室内感即可。原来 0.47 的 alpha
-    // 会让明亮室内透上来，把深色玻璃冲成灰色
-    float a = mix(0.90 - 0.12 * uInterior, 0.99, fres);
-    a = max(a, spandrel * 0.94);
-    a = max(a, fin * 0.99);
-    a = max(a, finCore * 0.99);
-
-    gl_FragColor = vec4(col, a);
-
-    // ShaderMaterial 不会自动接色彩管线：不补这两行，
-    // 线性值会被当成 sRGB 直接显示，整栋发灰发白
+    float panel = fract(sin(dot(vec2(floor(column),floor(level)),vec2(19.7,73.1))) * 4051.);
+    float horizon = R.y + (panel - .5) * .045;
+    float fresnel = pow(1. - facing, 3.);
+    vec3 sky = mix(uSkyLo, uSkyHi, smoothstep(-.09,.48,horizon));
+    float reflection = smoothstep(-.34, .17, horizon);
+    float streak = smoothstep(.44, .58, vUv.x + .24 * vUv.y);
+    float sheen = 1. - smoothstep(0., .18, abs(vUv.x - .26 + .2*horizon));
+    vec3 glass = mix(uGlass, sky, .055 + .31*reflection + .25*fresnel);
+    glass += vec3(.013,.024,.031) * sheen * (.45 + reflection);
+    glass *= (.43 + 1.25*sun) * (.77 + .29*panel + .15*streak);
+    vec3 metal = uFin * (.32 + .88*sun + .21*fresnel);
+    vec3 col = mix(glass, glass * .45 + vec3(.008,.021,.035), band);
+    col = mix(col, metal * .32, joint);
+    col = mix(col, metal, frame);
+    gl_FragColor = vec4(col, 1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
 
-const PH = {
-  glass:   new THREE.Color(0x5a6474),
-  fin:     new THREE.Color(0xeef4f4),
-  skyLo:   new THREE.Color(0xabcaE6),   // 地平线偏暖浅蓝
-  skyHi:   new THREE.Color(0x2a60ba),   // 天顶深蓝
-  // 太阳放在相机侧后：可见的南面受光、东面落影。
-  // 若光与相机同侧，两个可见面都亮，整栋就没有体量（这是最初的问题）
-  sun:     new THREE.Vector3(0.66, 0.34, -0.62).normalize()
-};
-
-function makeFacadeMaterial(b, floors, sideWidth){
-
-  const cols = Math.max(5, Math.round(sideWidth / 3.2));
+function makeFacadeMaterial(floors, cols){
   return new THREE.ShaderMaterial({
     uniforms: {
-      uPitch:    { value: FH + GAP_SOLID },
+      uFloors:   { value: floors },
       uCols:     { value: cols },
-      uSpandrel: { value: 0.20 },
-      uGlass:    { value: PH.glass.clone() },
-      uFin:      { value: PH.fin.clone() },
-      uInterior: { value: 1.0 },
-      uSunDir:   { value: PH.sun.clone() },
-      uSkyLo:    { value: PH.skyLo.clone() },
-      uSkyHi:    { value: PH.skyHi.clone() }
+      uGlass:    { value: new THREE.Color(0x123955) },
+      uFin:      { value: new THREE.Color(0xb2c6ce) },
+      uSunDir:   { value: new THREE.Vector3(0.83, 0.48, -0.28).normalize() },
+      uSkyLo:    { value: new THREE.Color(0xa8d3ef) },
+      uSkyHi:    { value: new THREE.Color(0x4d95c9) }
     },
     vertexShader: FACADE_VERT,
-    fragmentShader: FACADE_FRAG,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.FrontSide    // 法线全部朝外，双面渲染等于白付一倍填充
+    fragmentShader: FACADE_FRAG
   });
 }
-
 
 BUILDINGS.forEach(b => {
   const facade = new THREE.Group();
@@ -2844,7 +2808,15 @@ BUILDINGS.forEach(b => {
   const colGeo = new THREE.BoxGeometry(0.45, 1, 0.45);
   colGeo.translate(0, 0.5, 0);
 
-  b.facadeMats = [];
+  const silver = new THREE.MeshStandardMaterial({
+    color:0xe0ecf3, emissive:0x647782, roughness:.31, metalness:.35
+  });
+  const bronze = new THREE.MeshStandardMaterial({
+    color:0xe3bd80, emissive:0x826033, roughness:.34, metalness:.42
+  });
+  const trim = new THREE.MeshStandardMaterial({
+    color:0x254257, emissive:0x102734, roughness:.46, metalness:.2
+  });
   b.facadeTiers = [];
 
   const segs = [];
@@ -2859,14 +2831,25 @@ BUILDINGS.forEach(b => {
     // 幕墙离楼板的外皮距离也乘 k：塔楼收窄后若还留 0.30 的皮，立面会比楼板宽出一圈
     const SK = 0.30 * seg.k;
     const OX = FW / 2 + SK, OZ = FD / 2 + SK;
-    const tier = { f0: seg.f0, nF: seg.nF, k: seg.k, mats: [], pitch: FH + GAP_SOLID, base: 0, height: FH };
+    const tier = { f0: seg.f0, nF: seg.nF, base: 0, height: FH };
+    const fins = new THREE.Group();
+    fins.userData.tier = tier;
+    facade.add(fins);
+    const blades = [];
     [
       { w: FW + SK * 2, pos: [0, 0, OZ],  rot: [0, 0, 0] },              // 南
       { w: FW + SK * 2, pos: [0, 0, -OZ], rot: [0, Math.PI, 0] },        // 北
       { w: FD + SK * 2, pos: [OX, 0, 0],  rot: [0, Math.PI / 2, 0] },    // 东
       { w: FD + SK * 2, pos: [-OX, 0, 0], rot: [0, -Math.PI / 2, 0] }    // 西
     ].forEach(sd => {
-      const mat = makeFacadeMaterial(b, seg.nF, sd.w);
+      const bays = Math.max(2, Math.round(sd.w / (seg.f0 ? 12 : 15)));
+      const mat = makeFacadeMaterial(seg.nF, bays * 4);
+      // 竖向遮阳翼从退台一直延伸至檐口。沿玻璃外侧布置，转角留出反光面。
+      const angle = sd.rot[1], sin = Math.sin(angle), cos = Math.cos(angle);
+      for (let j = 0; j <= bays; j++){
+        const u = (j / bays - 0.5) * sd.w;
+        blades.push([sd.pos[0] + u*cos + sin*.34, sd.pos[2] - u*sin + cos*.34, angle]);
+      }
       const m = new THREE.Mesh(planeGeo, mat);
       m.position.set(sd.pos[0], sd.pos[1], sd.pos[2]);
       m.rotation.set(sd.rot[0], sd.rot[1], sd.rot[2]);
@@ -2874,9 +2857,16 @@ BUILDINGS.forEach(b => {
       m.renderOrder = 8;
       m.userData.tier = tier;
       facade.add(m);
-      tier.mats.push(mat);
-      b.facadeMats.push(mat);
     });
+    const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(seg.f0 ? .84 : .55, 1, .86), silver, blades.length);
+    const pose = new THREE.Object3D();
+    blades.forEach(([x,z,angle], i) => {
+      pose.position.set(x,.5,z);
+      pose.rotation.y = angle;
+      pose.updateMatrix();
+      ribs.setMatrixAt(i, pose.matrix);
+    });
+    fins.add(ribs);
     // 转角料：真幕墙都有，也顺手把体量收住
     [[-OX, -OZ], [OX, -OZ], [OX, OZ], [-OX, OZ]].forEach(([x, z]) => {
       const c = new THREE.Mesh(colGeo, colMat);
@@ -2926,7 +2916,8 @@ BUILDINGS.forEach(b => {
   const crownMat = new THREE.MeshStandardMaterial({
     color: 0xe9edf1, roughness: .62, metalness: .1, envMapIntensity: .35
   });
-  addRing(crown, CW, CD, 0.52, 2.1, crownMat, 0);
+  addRing(crown, CW + 1, CD + 1, .65, 1.1, trim, .36);
+  addRing(crown, CW + 1.4, CD + 1.4, .7, .18, bronze, -.24);
   const crownCap = new THREE.Mesh(new THREE.BoxGeometry(CW, 0.30, CD), crownMat);
   crownCap.position.y = 1.02;
   crown.add(crownCap);
@@ -3137,6 +3128,34 @@ BUILDINGS.forEach(b => {
     roof.add(t2);
   });
 
+  // 屋顶设备屏风沿核心筒逐级收进，不计入可选楼层。
+  b.roofClearance = Math.max(pentH + .6, 4);
+  if (b.floors.length >= 8 && Math.min(RW,RD) > 20){
+    const screenH = towerFH * 1.35;
+    const sw = RW * .80, sd = RD * .76;
+    addRing(roof, sw, sd, .6, screenH, trim, .26 + screenH/2);
+    addRing(roof, sw+.6, sd+.6, .8, .26, bronze, screenH+.26);
+    addRing(roof, sw*.78, sd*.76, .5, screenH*.35, trim, screenH*1.17+.26);
+    addRing(roof, sw*.79, sd*.77, .8, .22, bronze, screenH*1.35+.26);
+    // 竖向格栅包覆屋顶机电层，沿四个立面成组绘制。
+    const louvers = [];
+    for (const sign of [-1,1]){
+      for (let j = -9; j <= 9; j++)
+        louvers.push([sw*j/18, sign*(sd/2+.15), 0]);
+      for (let j = -5; j <= 5; j++)
+        louvers.push([sign*(sw/2+.15), sd*j/10, Math.PI/2]);
+    }
+    const grille = new THREE.InstancedMesh(new THREE.BoxGeometry(.62,screenH,.8), silver, louvers.length);
+    const pose = new THREE.Object3D();
+    louvers.forEach(([x,z,angle],i) => {
+      pose.position.set(x, .26 + screenH/2, z);
+      pose.rotation.y = angle;
+      pose.updateMatrix();
+      grille.setMatrixAt(i,pose.matrix);
+    });
+    roof.add(grille);
+    b.roofClearance = screenH * 1.35 + .65;
+  }
   b.group.add(roof);
   b.roof = roof;
 
@@ -3145,7 +3164,7 @@ BUILDINGS.forEach(b => {
   base.visible = false;
 
   const stoneMat = new THREE.MeshStandardMaterial({
-    color: 0x9aa6b4, roughness: .78, metalness: .06, envMapIntensity: .28
+    color: 0x254658, emissive:0x133247, roughness:.32, metalness:.18
   });
 
 
@@ -3164,7 +3183,7 @@ BUILDINGS.forEach(b => {
   const grooveMat = new THREE.MeshStandardMaterial({
     color: 0x7d8896, roughness: .85, metalness: .04
   });
-  const gCount = Math.round(BX / 3.2);
+  const gCount = Math.max(1, Math.round(BX / 3.2));
   const gIm = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.22, BH * 0.92, 0.22), grooveMat, (gCount + 1) * 2);
   const go = new THREE.Object3D();
@@ -3196,16 +3215,62 @@ BUILDINGS.forEach(b => {
     base.add(post);
   });
 
-  // 广场：一块大而薄的地坪，只作落地参照
+  addRing(base, BX+.7, BZ+.7, .55, .25, bronze, BH-.15);
+  addRing(base, BX+.3, BZ+.3, .46, .35, trim, .1);
+  // 门厅与雨棚，玻璃门框跟随入口宽度。
+  const entry = new THREE.Mesh(new THREE.BoxGeometry(canW,.84*PFH,.48),silver);
+  entry.position.set(0,PFH*.42,BZ/2+.05);
+  base.add(entry);
+  for (let j=0; j<6; j++){
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(canW*.15,PFH*.72,.16),trim);
+    glass.position.set((j-2.5)*canW/6,PFH*.36,BZ/2+.33);
+    base.add(glass);
+  }
+
+  // 植栽随平台缩放，入口处留出通道，窄边地块不放置。
+  function plantEdge(group, w, d, y, street){
+    if (Math.min(w,d) < 22) return;
+    const trees = [];
+    const addTrees = (span,depth,side) => {
+      const count = Math.floor(span / (street ? 9 : 6));
+      for (let j=1; j<count; j++){
+        const x = (j/count - .5) * span;
+        if (street && !side && Math.abs(x) < canW*.5+3) continue;
+        for (const dir of [-1,1]) trees.push(side ? [dir*depth/2,x] : [x,dir*depth/2]);
+      }
+    };
+    addTrees(w,d,false);
+    addTrees(d,w,true);
+    const leaves = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),bushMat,trees.length);
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.15,.22,1,6),benchMat,trees.length);
+    const t = new THREE.Object3D();
+    trees.forEach(([x,z],i) => {
+      const h = (street ? 1.35 : .65) * (1 + .06*(i*7%6));
+      t.position.set(x,y+h/2,z);
+      t.scale.set(1,h,1);
+      t.updateMatrix();
+      trunks.setMatrixAt(i,t.matrix);
+      t.position.y += h;
+      t.scale.set(h*1.45,h*.88,h*1.45);
+      t.rotation.y = i*.6;
+      t.updateMatrix();
+      leaves.setMatrixAt(i,t.matrix);
+      leaves.setColorAt(i,new THREE.Color().setScalar(.72+.08*(i*13%8)));
+    });
+    group.add(leaves,trunks);
+  }
+  plantEdge(base,PBW+7,PBD+7,-.1,true);
+  if (b.facadeTiers.length>1) plantEdge(ledge,PBW-4,PBD-4,0,false);
+
+  // 广场：石质台基收边，避免俯视时地面与楼体分离
 
   const plaza = new THREE.Mesh(
-    new THREE.PlaneGeometry(PBW + 10, PBD + 10),
+    new THREE.BoxGeometry(PBW + 12, .62, PBD + 12),
     new THREE.MeshStandardMaterial({
-      color: 0x8a9068, roughness: .96, metalness: 0, envMapIntensity: .12
+      color: 0x8a9ca9, roughness: .96, metalness: 0, envMapIntensity: .12
     })
   );
-  plaza.rotation.x = -Math.PI / 2;
-  plaza.position.y = -1.0;
+  plaza.position.y = -.41;
   base.add(plaza);
 
   b.group.add(base);
@@ -3277,8 +3342,6 @@ function refreshBuildingShell(b){
       c.position.y = t.base;
     });
   }
-  if (b.facadeTiers) b.facadeTiers.forEach(t =>
-    t.mats.forEach(mt => { mt.uniforms.uPitch.value = t.pitch; }));
   if (b.ledge){
     b.ledge.position.y = floorY(Math.min(podiumFloors(b), b.floors.length), 1, b) - 0.03;
     b.ledge.visible = !!(b.facade && b.facade.visible);
@@ -3364,16 +3427,15 @@ function applyVisibility(){
   // 其他楼栋整体隐藏；外壳只在当前楼栋的外观模式出现
   BUILDINGS.forEach((bb, i) => {
     bb.group.visible = i === state.bi;
+    // 楼板、房间、外壳和拾取对象共用父级变换，切回单层时恢复原比例。
+    const k = all ? bb.overviewK : 1;
+    bb.group.scale.set(k, 1, k);
     if (bb.cornerEdge) bb.cornerEdge.visible = all && !solid && i === state.bi;
     if (bb.facade) bb.facade.visible = solid && i === state.bi;
     if (bb.roof) bb.roof.visible = solid && i === state.bi;
     if (bb.base) bb.base.visible = solid && i === state.bi;
     if (bb.ledge) bb.ledge.visible = solid && i === state.bi;
     if (bb.crown) bb.crown.visible = solid && i === state.bi;
-  });
-
-  if (b.facadeMats) b.facadeMats.forEach(mt => {
-    mt.uniforms.uInterior.value = solid ? 1.0 : 0.0;
   });
 
   // 外壳高度必须每次模式切换都同步：只看 gap 是否变化会漏掉
@@ -3606,7 +3668,7 @@ const DIR_PLAN = new THREE.Vector3(0, 1, 0.2).normalize();
 const DIR_TOWER = new THREE.Vector3(0.56, 0.34, 0.76).normalize();   // 剖切专用：低视角突出立面
 
 
-const DIR_REAL = new THREE.Vector3(0.72, 0.30, 0.62).normalize();
+const DIR_REAL = new THREE.Vector3(0.81, 0.13, 0.64).normalize();
 const desired = { target:new THREE.Vector3(), dist:50, on:false };
 
 function frame(){
@@ -3618,11 +3680,12 @@ function frame(){
     target = new THREE.Vector3(0, H * 0.5, 0);
 
     // 角点按「基座外沿」取：裙楼缩窄后仍按 b.FW 留边，画面两侧会白出一大块
-    const TX = b.FW * b.podK / 2 + 2.0, TZ = b.FD * b.podK / 2 + 3.6;
+    const TX = (b.FW * b.podK / 2 + 6) * b.overviewK;
+    const TZ = (b.FD * b.podK / 2 + 6) * b.overviewK;
     corners = [];
 
 
-    const upPad = Math.max(2.6, b.floors.length * 0.35);
+    const upPad = state.facade === 'solid' ? b.roofClearance : 1.6;
     for (const x of [-TX, TX]) for (const z of [-TZ, TZ])
       for (const y of [-1.2, H + upPad]) corners.push(new THREE.Vector3(x, y, z));
   } else {
@@ -3635,7 +3698,8 @@ function frame(){
     for (const x of [-OX, OX]) for (const y of [-0.9, WALL_H]) for (const z of [-OZ, OZ])
       corners.push(new THREE.Vector3(x, y, z));
   }
-  const framePad = window.innerWidth <= 900 && !SPATIAL_EMBED ? 24 : (state.mode === 'plan' ? 44 : 46);
+  const framePad = window.innerWidth <= 900 && !SPATIAL_EMBED ? 24
+    : state.mode === 'plan' ? 44 : state.mode === 'all' && !SPATIAL_EMBED ? 55 : 46;
   const sol = solveView(target, dir, corners, framePad);
   applyOffsets(sol.ox, sol.oy);
   desired.target.copy(target);
@@ -4869,13 +4933,13 @@ function updateFloorTicks(){
   ticksEl.classList.toggle('on', on);
   if (!on) return;
   const b = curB();
-  const W = window.innerWidth, H = window.innerHeight;
+  const H = window.innerHeight;
   ticksEl.querySelectorAll('button').forEach(btn => {
     const i = +btn.dataset.fi;
     const y = floorY(i, state.spread) + (b.floors[i] ? b.floors[i].h : FH) * 0.5;
     // 刻度贴着「这一层」的体量放：5 层以上收进后仍按裙楼宽度放会飘在楼外
     const fw = b.floors[i] ? b.floors[i].FW : b.FW;
-    tv.set(fw / 2 + fw * 0.06, y, 0).project(camera);
+    tv.set(fw * 0.56 * b.overviewK, y, 0).project(camera);
     const py = (-tv.y * 0.5 + 0.5) * H;
     btn.style.top = Math.max(4, Math.min(H - 18, py - 6)) + 'px';
     btn.classList.toggle('on', i === state.fi);
@@ -4940,7 +5004,9 @@ function animate(){
         if (hot){
           const k = i === state.hoverFi ? 1.3 : 1.1;
           const bs = u.tag.userData.baseScale || 12;
-          u.tag.scale.set(bs * k, bs * k * 0.5, 1);
+          // Sprite 继承父组水平缩放，抵消宽高差以保持标牌比例。
+          const width = bs * k * Math.sqrt(curB().overviewK);
+          u.tag.scale.set(width / curB().overviewK, width * 0.5, 1);
         }
       }
     });
